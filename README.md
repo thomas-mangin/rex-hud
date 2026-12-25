@@ -14,7 +14,8 @@ The graph on the right is the CPU usage over time. The figures are updated every
 
 | | Dim | Green | Yellow | Red |
 |---|---|---|---|---|
-| CPU, cores, disk space | | under 60% | from 60% | from 85% |
+| CPU, cores | | under 60% | from 60% | from 85% |
+| Disk space | | 100G free or more | under 100G free | under 50G free |
 | Load | under one per core | | from one per core | from two per core |
 | Memory | | under 80% | from 80%, or macOS is short of memory | from 95%, or macOS is very short of it |
 | Network | under 100K/s | under 10M/s | from 10M/s | from 80M/s |

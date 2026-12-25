@@ -40,7 +40,7 @@ func render(st stats, history []float64, cols, rows int) []string {
 	if rows == 1 {
 		return []string{fit(cols,
 			seg{bold, " CPU"}, seg{colour(st.cpu), fmt.Sprintf("%4.0f%%", st.cpu)},
-			seg{bold, "  DISK "}, seg{colour(st.diskPct), size(st.diskFree) + " free"},
+			seg{bold, "  DISK "}, seg{diskColour(st.diskFree), size(st.diskFree) + " free"},
 			seg{bold, "  MEM"}, seg{memColour(st), fmt.Sprintf("%4.0f%%", memPct)},
 		)}
 	}
@@ -49,7 +49,7 @@ func render(st stats, history []float64, cols, rows int) []string {
 		load = append(load, seg{loadColour(l, len(st.cores)), fmt.Sprintf("%.2f ", l)})
 	}
 	cpu := gauge("CPU", st.cpu, colour(st.cpu))
-	disk := gauge("DISK", st.diskPct, colour(st.diskPct), seg{bold, size(st.diskFree) + " free"}, seg{dim, " of " + size(st.diskTotal)})
+	disk := gauge("DISK", st.diskPct, diskColour(st.diskFree), seg{bold, size(st.diskFree) + " free"}, seg{dim, " of " + size(st.diskTotal)})
 	mem := gauge("MEM", memPct, memColour(st), seg{"", size(st.memUsed) + " used"}, seg{dim, " of " + size(st.memTotal)})
 	net := append([]seg{{bold, " NET   "}}, transfer("↓", "↑", st.netIn, st.netOut, netBusy, netFull)...)
 	io := append([]seg{{bold, " I/O   "}}, transfer("R", "W", st.diskIn, st.diskOut, diskBusy, diskFull)...)
@@ -151,6 +151,17 @@ func colour(pct float64) string {
 	case pct >= 85:
 		return red
 	case pct >= 60:
+		return yellow
+	}
+	return green
+}
+
+// diskColour goes by the space left, as a large disk can be 90% full and fine.
+func diskColour(free uint64) string {
+	switch {
+	case free < 50<<30:
+		return red
+	case free < 100<<30:
 		return yellow
 	}
 	return green
