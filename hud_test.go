@@ -132,7 +132,7 @@ func TestSamplerReadsThisMachine(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(st.cores) == 0 || st.memTotal == 0 || st.diskTotal == 0 || s.in == 0 {
+	if len(st.cores) == 0 || st.memPressure == 0 || st.memTotal == 0 || st.diskTotal == 0 || s.in == 0 {
 		t.Errorf("missing figures: %+v", st)
 	}
 	if s.diskIn == 0 || s.diskOut == 0 {
@@ -162,6 +162,31 @@ func TestOversized(t *testing.T) {
 		}
 		if bar, under := oversized(w); bar != tt.bar || under != tt.under {
 			t.Errorf("%s: got %q %q", name, bar, under)
+		}
+	}
+}
+
+func TestColours(t *testing.T) {
+	const gb = 1 << 30
+	for name, tt := range map[string]struct{ got, want string }{
+		"cpu calm":            {colour(59), green},
+		"cpu busy":            {colour(60), yellow},
+		"cpu full":            {colour(85), red},
+		"load fits":           {loadColour(15, 16), dim},
+		"load over":           {loadColour(16, 16), yellow},
+		"load twice over":     {loadColour(32, 16), red},
+		"memory fine":         {memColour(stats{memUsed: 70 * gb, memTotal: 100 * gb, memPressure: 1}), green},
+		"memory filling up":   {memColour(stats{memUsed: 80 * gb, memTotal: 100 * gb, memPressure: 1}), yellow},
+		"macOS is warning":    {memColour(stats{memUsed: 50 * gb, memTotal: 100 * gb, memPressure: 2}), yellow},
+		"macOS is struggling": {memColour(stats{memUsed: 50 * gb, memTotal: 100 * gb, memPressure: 4}), red},
+		"network idle":        {rateColour(3<<10, netBusy, netFull), dim},
+		"network used":        {rateColour(1<<20, netBusy, netFull), green},
+		"network busy":        {rateColour(20<<20, netBusy, netFull), yellow},
+		"network full":        {rateColour(110<<20, netBusy, netFull), red},
+		"disk busy":           {rateColour(500<<20, diskBusy, diskFull), yellow},
+	} {
+		if tt.got != tt.want {
+			t.Errorf("%s: got %q, want %q", name, tt.got, tt.want)
 		}
 	}
 }

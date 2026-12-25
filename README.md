@@ -10,7 +10,15 @@ CPU, free disk, disk I/O, memory and network usage, always visible at the top of
                                                                                                         █▄▄▄▆▆
 ```
 
-The graph on the right is the CPU usage over time. The figures are updated every two seconds, and turn yellow at 60% and red at 85%.
+The graph on the right is the CPU usage over time. The figures are updated every two seconds.
+
+| | Dim | Green | Yellow | Red |
+|---|---|---|---|---|
+| CPU, cores, disk space | | under 60% | from 60% | from 85% |
+| Load | under one per core | | from one per core | from two per core |
+| Memory | | under 80% | from 80%, or macOS is short of memory | from 95%, or macOS is very short of it |
+| Network | under 100K/s | under 10M/s | from 10M/s | from 80M/s |
+| Disk I/O | under 100K/s | under 200M/s | from 200M/s | from 1G/s |
 
 Rex has no status bar a program can write to, so rex-hud opens a thin pane over the whole width of each tab. It listens to what happens in Rex: a new tab gets its bar, and a tab closes when the bar is all that is left in it.
 

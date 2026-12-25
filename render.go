@@ -18,6 +18,13 @@ const (
 	green  = "\x1b[32m"
 	yellow = "\x1b[33m"
 	reset  = "\x1b[0m"
+
+	// Bytes per second. A gigabit link carries about 119M.
+	idle     = 100 << 10
+	netBusy  = 10 << 20
+	netFull  = 80 << 20
+	diskBusy = 200 << 20
+	diskFull = 1 << 30
 )
 
 var eighths = []rune(" ▁▂▃▄▅▆▇█")
@@ -34,29 +41,32 @@ func render(st stats, history []float64, cols, rows int) []string {
 		return []string{fit(cols,
 			seg{bold, " CPU"}, seg{colour(st.cpu), fmt.Sprintf("%4.0f%%", st.cpu)},
 			seg{bold, "  DISK "}, seg{colour(st.diskPct), size(st.diskFree) + " free"},
-			seg{bold, "  MEM"}, seg{colour(memPct), fmt.Sprintf("%4.0f%%", memPct)},
+			seg{bold, "  MEM"}, seg{memColour(st), fmt.Sprintf("%4.0f%%", memPct)},
 		)}
 	}
-	load := fmt.Sprintf("load %.2f %.2f %.2f", st.load1, st.load5, st.load15)
-	cpu := gauge("CPU", st.cpu)
-	disk := gauge("DISK", st.diskPct, seg{bold, size(st.diskFree) + " free"}, seg{dim, " of " + size(st.diskTotal)})
-	mem := gauge("MEM", memPct, seg{"", size(st.memUsed) + " used"}, seg{dim, " of " + size(st.memTotal)})
-	net := []seg{{bold, " NET   "}, {"", fmt.Sprintf("↓ %-12s ↑ %-12s", size(uint64(st.netIn))+"/s", size(uint64(st.netOut))+"/s")}}
-	io := []seg{{bold, " I/O   "}, {"", fmt.Sprintf("R %-12s W %-12s", size(uint64(st.diskIn))+"/s", size(uint64(st.diskOut))+"/s")}}
+	load := []seg{{dim, "load "}}
+	for _, l := range []float64{st.load1, st.load5, st.load15} {
+		load = append(load, seg{loadColour(l, len(st.cores)), fmt.Sprintf("%.2f ", l)})
+	}
+	cpu := gauge("CPU", st.cpu, colour(st.cpu))
+	disk := gauge("DISK", st.diskPct, colour(st.diskPct), seg{bold, size(st.diskFree) + " free"}, seg{dim, " of " + size(st.diskTotal)})
+	mem := gauge("MEM", memPct, memColour(st), seg{"", size(st.memUsed) + " used"}, seg{dim, " of " + size(st.memTotal)})
+	net := append([]seg{{bold, " NET   "}}, transfer("↓", "↑", st.netIn, st.netOut, netBusy, netFull)...)
+	io := append([]seg{{bold, " I/O   "}}, transfer("R", "W", st.diskIn, st.diskOut, diskBusy, diskFull)...)
 	cores := append([]seg{{bold, " CORES "}}, cores(st.cores)...)
 
 	var lines []string
 	width := min(cols, leftWidth+rightWidth)
 	if cols >= leftWidth+rightWidth {
 		for _, l := range [][2][]seg{
-			{append(cpu, seg{dim, load}), cores},
+			{append(cpu, load...), cores},
 			{disk, io},
 			{mem, net},
 		} {
 			lines = append(lines, fit(leftWidth, l[0]...)+fit(rightWidth, l[1]...))
 		}
 	} else {
-		for _, l := range [][]seg{append(cpu, seg{dim, load}), disk, mem, io, net, cores} {
+		for _, l := range [][]seg{append(cpu, load...), disk, mem, io, net, cores} {
 			lines = append(lines, fit(width, l...))
 		}
 	}
@@ -96,12 +106,12 @@ func fit(width int, segs ...seg) string {
 	return b.String()
 }
 
-func gauge(name string, pct float64, detail ...seg) []seg {
+func gauge(name string, pct float64, style string, detail ...seg) []seg {
 	full := min(max(int(pct/100*gaugeWidth+0.5), 0), gaugeWidth)
 	return append([]seg{
 		{bold, fmt.Sprintf(" %-5s", name)},
-		{colour(pct), fmt.Sprintf("%4.0f%% ", pct)},
-		{colour(pct), strings.Repeat("█", full)},
+		{style, fmt.Sprintf("%4.0f%% ", pct)},
+		{style, strings.Repeat("█", full)},
 		{dim, strings.Repeat("░", gaugeWidth-full) + "  "},
 	}, detail...)
 }
@@ -144,6 +154,49 @@ func colour(pct float64) string {
 		return yellow
 	}
 	return green
+}
+
+// memColour trusts macOS over the percentage: it fills the memory on purpose,
+// and what matters is if it struggles to find more.
+func memColour(st stats) string {
+	pct := percent(st.memUsed, st.memTotal)
+	switch {
+	case st.memPressure >= 4 || pct >= 95:
+		return red
+	case st.memPressure >= 2 || pct >= 80:
+		return yellow
+	}
+	return green
+}
+
+// loadColour compares the load to what the cores can run.
+func loadColour(load float64, cores int) string {
+	switch {
+	case cores == 0 || load < float64(cores):
+		return dim
+	case load < 2*float64(cores):
+		return yellow
+	}
+	return red
+}
+
+func transfer(in, out string, inRate, outRate, busy, full float64) []seg {
+	return []seg{
+		{rateColour(inRate, busy, full), fmt.Sprintf("%s %-12s ", in, size(uint64(inRate))+"/s")},
+		{rateColour(outRate, busy, full), fmt.Sprintf("%s %-12s", out, size(uint64(outRate))+"/s")},
+	}
+}
+
+func rateColour(rate, busy, full float64) string {
+	switch {
+	case rate < idle:
+		return dim
+	case rate < busy:
+		return green
+	case rate < full:
+		return yellow
+	}
+	return red
 }
 
 // size uses powers of 1024, as df -h does.

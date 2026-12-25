@@ -8,6 +8,7 @@ import (
 	"github.com/shirou/gopsutil/v4/disk"
 	"github.com/shirou/gopsutil/v4/load"
 	"github.com/shirou/gopsutil/v4/mem"
+	"golang.org/x/sys/unix"
 )
 
 // stats is one reading of the machine. Percentages go from 0 to 100.
@@ -16,6 +17,7 @@ type stats struct {
 	cores                []float64
 	load1, load5, load15 float64
 	memUsed, memTotal    uint64
+	memPressure          uint32 // for macOS: 1 is normal, 2 a warning, 4 critical
 	diskFree, diskTotal  uint64
 	diskPct              float64
 	netIn, netOut        float64 // bytes per second
@@ -49,6 +51,11 @@ func (s *sampler) read() (stats, error) {
 	}
 	if m, err := mem.VirtualMemory(); err == nil {
 		st.memUsed, st.memTotal = m.Used, m.Total
+	} else {
+		errs = append(errs, err)
+	}
+	if p, err := unix.SysctlUint32("kern.memorystatus_vm_pressure_level"); err == nil {
+		st.memPressure = p
 	} else {
 		errs = append(errs, err)
 	}
