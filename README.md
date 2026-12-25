@@ -54,7 +54,7 @@ If rex-hud was killed and left bars behind, `rex-hud clear` removes them. Nothin
 
 ## Limits
 
-- The bar takes five lines. This is the smallest pane the Rex app would draw when I measured it, whatever size is asked for.
+- The bar takes five lines, as the Rex app on my Mac did not draw a pane smaller than this.
 - The bar is a pane like any other: moving the focus up can land on it. It ignores what is typed there.
 - Closing the bar by hand brings it back.
 - Zooming a pane hides the bar.
