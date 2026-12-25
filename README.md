@@ -6,8 +6,8 @@ CPU, free disk, memory and network usage, always visible at the top of every tab
  CPU    16% ███░░░░░░░░░░░░░░░░░  load 31.00 19.87 14.62  NET   ↓ 3.5K/s       ↑ 6.5K/s
  DISK   94% ███████████████████░  56.7G free of 926G      CORES ▄▃▃▂▁▁▁▁▁▁▂▂▁▁▁▁
  MEM    52% ██████████░░░░░░░░░░  33.4G used of 64.0G     up 3d 13h
-                                                                                                            ▇
-                                                                                                       █▄▄▄▆▆
+                                                                                                        ▇
+                                                                                                        █▄▄▄▆▆
 ```
 
 The graph on the right is the CPU usage over time. The figures are updated every two seconds, and turn yellow at 60% and red at 85%.
