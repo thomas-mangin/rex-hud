@@ -1,0 +1,138 @@
+package main
+
+import (
+	"encoding/json"
+	"os/exec"
+	"reflect"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+	"unicode/utf8"
+
+	"github.com/shirou/gopsutil/v4/cpu"
+)
+
+var ansi = regexp.MustCompile("\x1b\\[[0-9;]*m")
+
+func TestRenderFitsTheTerminal(t *testing.T) {
+	st := stats{cpu: 42, cores: make([]float64, 16), diskFree: 70 << 30, diskTotal: 927 << 30, diskPct: 92.4,
+		memUsed: 34 << 30, memTotal: 64 << 30, netIn: 1.5e6, uptime: 80 * time.Hour}
+	history := []float64{0, 50, 100, 120}
+	for _, cols := range []int{1, 7, 40, 79, 80, 81, 207} {
+		for _, rows := range []int{0, 1, 2, 5, 9} {
+			lines := render(st, history, cols, rows)
+			if len(lines) > rows {
+				t.Errorf("%dx%d: %d lines", cols, rows, len(lines))
+			}
+			for _, l := range lines {
+				if n := utf8.RuneCountInString(ansi.ReplaceAllString(l, "")); n > cols {
+					t.Errorf("%dx%d: line of %d columns: %q", cols, rows, n, l)
+				}
+			}
+		}
+	}
+}
+
+func TestGraph(t *testing.T) {
+	got := graph([]float64{0, 50, 100}, 4, 2)
+	if want := []string{"   █", " ▁██"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+func TestCPUUsage(t *testing.T) {
+	before := []cpu.TimesStat{{User: 10, Idle: 10}, {User: 5, Idle: 5}}
+	after := []cpu.TimesStat{{User: 11, Idle: 10}, {User: 5, Idle: 6}}
+	total, cores := cpuUsage(before, after)
+	if total != 50 || !reflect.DeepEqual(cores, []float64{100, 0}) {
+		t.Errorf("got %v %v", total, cores)
+	}
+	if total, _ := cpuUsage(nil, after); total != 0 {
+		t.Errorf("no usage is known from a single reading, got %v", total)
+	}
+}
+
+func TestRate(t *testing.T) {
+	for _, tt := range []struct {
+		before, after uint64
+		want          float64
+	}{{100, 300, 100}, {1<<32 - 100, 100, 100}, {5000, 0, 0}} {
+		if got := rate(tt.before, tt.after, 2); got != tt.want {
+			t.Errorf("rate(%d, %d) = %v, want %v", tt.before, tt.after, got, tt.want)
+		}
+	}
+}
+
+func TestSize(t *testing.T) {
+	for n, want := range map[uint64]string{0: "0B", 1023: "1023B", 1536: "1.5K", 70 << 30: "70.0G", 927 << 30: "927G"} {
+		if got := size(n); got != want {
+			t.Errorf("size(%d) = %s, want %s", n, got, want)
+		}
+	}
+}
+
+func TestPlan(t *testing.T) {
+	const term = `"creator_name":"com.superlogical.terminal"`
+	for name, tt := range map[string]struct {
+		json, anchor string
+		closing      []string
+	}{
+		"single pane": {`{"layers":[{"kind":"tiled","layout":{"block_id":"a"},"blocks":[{"block_id":"a",` + term + `}]}]}`, "a", nil},
+		"split goes over all panes": {`{"layers":[{"kind":"tiled","layout":{"split":{"split_id":"s"}},
+			"blocks":[{"block_id":"a",` + term + `},{"block_id":"b",` + term + `}]}]}`, "s", nil},
+		"already there": {`{"layers":[{"kind":"tiled","layout":{"split":{"split_id":"s"}},
+			"blocks":[{"block_id":"h","label":"rex-hud",` + term + `},{"block_id":"a",` + term + `}]}]}`, "", []string{}},
+		"duplicate": {`{"layers":[{"kind":"tiled","layout":{"split":{"split_id":"s"}},
+			"blocks":[{"block_id":"h","label":"rex-hud"},{"block_id":"i","label":"rex-hud"},{"block_id":"a",` + term + `}]}]}`, "", []string{"i"}},
+		"bar alone":   {`{"layers":[{"kind":"tiled","layout":{"block_id":"h"},"blocks":[{"block_id":"h","label":"rex-hud"}]}]}`, "", []string{"h"}},
+		"zoomed":      {`{"zoomed_block_id":"a","layers":[{"kind":"tiled","layout":{"block_id":"a"},"blocks":[{"block_id":"a",` + term + `}]}]}`, "", nil},
+		"no terminal": {`{"layers":[{"kind":"tiled","layout":{"block_id":"a"},"blocks":[{"block_id":"a","creator_name":"x"}]}]}`, "", nil},
+	} {
+		var w window
+		if err := json.Unmarshal([]byte(tt.json), &w); err != nil {
+			t.Fatal(name, err)
+		}
+		closing, anchor := plan(w)
+		if anchor != tt.anchor || !reflect.DeepEqual(closing, tt.closing) {
+			t.Errorf("%s: got %q %q", name, closing, anchor)
+		}
+	}
+}
+
+func TestLayoutEvent(t *testing.T) {
+	for line, want := range map[string]bool{
+		`{"type":"session_created"}`: true,
+		`{"type":"session_event","payload":{"event":{"type":"session_view_changed"}}}`: true,
+		`{"type":"session_event","payload":{"event":{"type":"client_connected"}}}`:     false,
+		`not json`: false,
+	} {
+		if got := layoutEvent([]byte(line)); got != want {
+			t.Errorf("%s: %v", line, got)
+		}
+	}
+}
+
+func TestSamplerReadsThisMachine(t *testing.T) {
+	var s sampler
+	if _, err := s.read(); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(200 * time.Millisecond)
+	st, err := s.read()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(st.cores) == 0 || st.memTotal == 0 || st.diskTotal == 0 || s.in == 0 {
+		t.Errorf("missing figures: %+v", st)
+	}
+	t.Logf("%+v in=%d out=%d", st, s.in, s.out)
+}
+
+func TestPlistIsValid(t *testing.T) {
+	cmd := exec.Command("plutil", "-lint", "-")
+	cmd.Stdin = strings.NewReader(plist("/a & b/rex-hud", rexInApp, "unix:///tmp/<x>.sock", "/tmp/log"))
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Errorf("%v: %s", err, out)
+	}
+}
