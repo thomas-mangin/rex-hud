@@ -3,7 +3,6 @@ package main
 import (
 	"fmt"
 	"strings"
-	"time"
 )
 
 const (
@@ -39,25 +38,25 @@ func render(st stats, history []float64, cols, rows int) []string {
 		)}
 	}
 	load := fmt.Sprintf("load %.2f %.2f %.2f", st.load1, st.load5, st.load15)
-	up := "up " + duration(st.uptime)
 	cpu := gauge("CPU", st.cpu)
 	disk := gauge("DISK", st.diskPct, seg{bold, size(st.diskFree) + " free"}, seg{dim, " of " + size(st.diskTotal)})
 	mem := gauge("MEM", memPct, seg{"", size(st.memUsed) + " used"}, seg{dim, " of " + size(st.memTotal)})
 	net := []seg{{bold, " NET   "}, {"", fmt.Sprintf("↓ %-12s ↑ %-12s", size(uint64(st.netIn))+"/s", size(uint64(st.netOut))+"/s")}}
+	io := []seg{{bold, " I/O   "}, {"", fmt.Sprintf("R %-12s W %-12s", size(uint64(st.diskIn))+"/s", size(uint64(st.diskOut))+"/s")}}
 	cores := append([]seg{{bold, " CORES "}}, cores(st.cores)...)
 
 	var lines []string
 	width := min(cols, leftWidth+rightWidth)
 	if cols >= leftWidth+rightWidth {
 		for _, l := range [][2][]seg{
-			{append(cpu, seg{dim, load}), net},
-			{disk, cores},
-			{mem, {{dim, " " + up}}},
+			{append(cpu, seg{dim, load}), cores},
+			{disk, io},
+			{mem, net},
 		} {
 			lines = append(lines, fit(leftWidth, l[0]...)+fit(rightWidth, l[1]...))
 		}
 	} else {
-		for _, l := range [][]seg{append(cpu, seg{dim, load}), disk, mem, append(net, seg{dim, up}), cores} {
+		for _, l := range [][]seg{append(cpu, seg{dim, load}), disk, mem, io, net, cores} {
 			lines = append(lines, fit(width, l...))
 		}
 	}
@@ -158,12 +157,4 @@ func size(n uint64) string {
 		return fmt.Sprintf("%.0f%c", v, "BKMGTP"[unit])
 	}
 	return fmt.Sprintf("%.1f%c", v, "BKMGTP"[unit])
-}
-
-func duration(d time.Duration) string {
-	h := int(d.Hours())
-	if h >= 24 {
-		return fmt.Sprintf("%dd %dh", h/24, h%24)
-	}
-	return fmt.Sprintf("%dh %dm", h, int(d.Minutes())%60)
 }

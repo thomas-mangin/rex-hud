@@ -1,11 +1,11 @@
 # rex-hud
 
-CPU, free disk, memory and network usage, always visible at the top of every tab of [Rex](https://www.superlogical.com/rex/docs).
+CPU, free disk, disk I/O, memory and network usage, always visible at the top of every tab of [Rex](https://www.superlogical.com/rex/docs).
 
 ```
- CPU    16% ███░░░░░░░░░░░░░░░░░  load 31.00 19.87 14.62  NET   ↓ 3.5K/s       ↑ 6.5K/s
- DISK   94% ███████████████████░  56.7G free of 926G      CORES ▄▃▃▂▁▁▁▁▁▁▂▂▁▁▁▁
- MEM    52% ██████████░░░░░░░░░░  33.4G used of 64.0G     up 3d 13h
+ CPU    22% ████░░░░░░░░░░░░░░░░  load 5.11 7.83 10.33    CORES ▆▆▆▆▁▁▁▁▁▁▁▁▁▁▁▁
+ DISK   92% ██████████████████░░  75.3G free of 926G      I/O   R 1.1M/s       W 182K/s
+ MEM    52% ██████████░░░░░░░░░░  33.0G used of 64.0G     NET   ↓ 3.0K/s       ↑ 121K/s
                                                                                                         ▇
                                                                                                         █▄▄▄▆▆
 ```

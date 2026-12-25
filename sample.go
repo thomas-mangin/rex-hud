@@ -6,7 +6,6 @@ import (
 
 	"github.com/shirou/gopsutil/v4/cpu"
 	"github.com/shirou/gopsutil/v4/disk"
-	"github.com/shirou/gopsutil/v4/host"
 	"github.com/shirou/gopsutil/v4/load"
 	"github.com/shirou/gopsutil/v4/mem"
 )
@@ -20,7 +19,7 @@ type stats struct {
 	diskFree, diskTotal  uint64
 	diskPct              float64
 	netIn, netOut        float64 // bytes per second
-	uptime               time.Duration
+	diskIn, diskOut      float64 // bytes per second, read and written
 }
 
 // sampler keeps the counters of the previous reading, as CPU and network usage
@@ -29,6 +28,9 @@ type sampler struct {
 	times   []cpu.TimesStat
 	in, out uint64
 	at      time.Time
+
+	diskIn, diskOut uint64
+	diskAt          time.Time
 }
 
 func (s *sampler) read() (stats, error) {
@@ -58,13 +60,23 @@ func (s *sampler) read() (stats, error) {
 	} else {
 		errs = append(errs, err)
 	}
-	if up, err := host.Uptime(); err == nil {
-		st.uptime = time.Duration(up) * time.Second
+
+	now := time.Now()
+	if disks, err := disk.IOCounters(); err == nil {
+		var in, out uint64
+		for _, d := range disks {
+			in += d.ReadBytes
+			out += d.WriteBytes
+		}
+		// The total goes back when a disk is removed.
+		if secs := now.Sub(s.diskAt).Seconds(); !s.diskAt.IsZero() && secs > 0 && in >= s.diskIn && out >= s.diskOut {
+			st.diskIn, st.diskOut = float64(in-s.diskIn)/secs, float64(out-s.diskOut)/secs
+		}
+		s.diskIn, s.diskOut, s.diskAt = in, out, now
 	} else {
 		errs = append(errs, err)
 	}
 
-	now := time.Now()
 	in, out, err := netBytes()
 	errs = append(errs, err)
 	if err == nil {

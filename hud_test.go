@@ -17,7 +17,7 @@ var ansi = regexp.MustCompile("\x1b\\[[0-9;]*m")
 
 func TestRenderFitsTheTerminal(t *testing.T) {
 	st := stats{cpu: 42, cores: make([]float64, 16), diskFree: 70 << 30, diskTotal: 927 << 30, diskPct: 92.4,
-		memUsed: 34 << 30, memTotal: 64 << 30, netIn: 1.5e6, uptime: 80 * time.Hour}
+		memUsed: 34 << 30, memTotal: 64 << 30, netIn: 1.5e6, diskIn: 7e9}
 	history := []float64{0, 50, 100, 120}
 	for _, cols := range []int{1, 7, 40, 80, 96, 97, 117, 207} {
 		for _, rows := range []int{0, 1, 2, 5, 9} {
@@ -36,7 +36,7 @@ func TestRenderFitsTheTerminal(t *testing.T) {
 
 func TestFiguresAreInTwoColumns(t *testing.T) {
 	lines := render(stats{cores: make([]float64, 16)}, nil, 207, 5)
-	for i, want := range []string{"CPU.*NET", "DISK.*CORES", "MEM.*up"} {
+	for i, want := range []string{"CPU.*CORES", "DISK.*I/O", "MEM.*NET"} {
 		if l := ansi.ReplaceAllString(lines[i], ""); !regexp.MustCompile(want).MatchString(l) {
 			t.Errorf("line %d: %q does not have %s", i, l, want)
 		}
@@ -134,6 +134,9 @@ func TestSamplerReadsThisMachine(t *testing.T) {
 	}
 	if len(st.cores) == 0 || st.memTotal == 0 || st.diskTotal == 0 || s.in == 0 {
 		t.Errorf("missing figures: %+v", st)
+	}
+	if s.diskIn == 0 || s.diskOut == 0 {
+		t.Error("no disk I/O counters")
 	}
 	t.Logf("%+v in=%d out=%d", st, s.in, s.out)
 }
