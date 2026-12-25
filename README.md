@@ -2,13 +2,7 @@
 
 CPU, free disk, disk I/O, memory and network usage, always visible at the top of every tab of [Rex](https://www.superlogical.com/rex/docs).
 
-```
- CPU    22% ████░░░░░░░░░░░░░░░░  load 5.11 7.83 10.33    CORES ▆▆▆▆▁▁▁▁▁▁▁▁▁▁▁▁
- DISK   92% ██████████████████░░  75.3G free of 926G      I/O   R 1.1M/s       W 182K/s
- MEM    52% ██████████░░░░░░░░░░  33.0G used of 64.0G     NET   ↓ 3.0K/s       ↑ 121K/s
-                                                                                                        ▇
-                                                                                                        █▄▄▄▆▆
-```
+![rex-hud with sample figures](rex-hud.svg)
 
 The graph on the right is the CPU usage over time. The figures are updated every two seconds.
 
@@ -28,12 +22,10 @@ Rex has no status bar a program can write to, so rex-hud opens a thin pane over 
 It needs macOS, Rex and Go.
 
 ```
-git clone git@github.com:thomas-mangin/rex-hud.git
-cd rex-hud
-go install .
+go install github.com/thomas-mangin/rex-hud@latest
 ```
 
-The program goes in `$(go env GOPATH)/bin`, which should be in your `PATH`.
+The program goes in `$(go env GOPATH)/bin`, which should be in your `PATH`. Run the same command to update it.
 
 ## Use with Rex
 
@@ -70,3 +62,7 @@ If rex-hud was killed and left bars behind, `rex-hud clear` removes them. Nothin
 - Only the sessions of the local Rex server get a bar, not the ones on remote hosts.
 - Free disk space is what `df` reports, in powers of 1024. Finder shows more, as it counts in powers of 1000 and includes the space macOS could reclaim.
 - If `rex` is not found, set `REX_BIN` to its path.
+
+## Licence
+
+BSD 3-Clause, see [LICENSE](LICENSE).
