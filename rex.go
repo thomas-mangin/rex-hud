@@ -14,7 +14,10 @@ const (
 	barLabel    = "rex-hud" // how our panes are recognised
 	terminal    = "com.superlogical.terminal"
 	shellFlavor = terminal + ".shell"
-	rexInApp    = "/Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex"
+	// The Rex app does not draw a pane below its minimum height, five lines on
+	// my Mac, so asking for almost nothing gets the thinnest bar.
+	barRatio = 0.01
+	rexInApp = "/Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex"
 )
 
 type view struct {
@@ -38,7 +41,9 @@ type layer struct {
 type node struct {
 	BlockID string `json:"block_id"`
 	Split   *struct {
-		ID string `json:"split_id"`
+		ID     string  `json:"split_id"`
+		Ratio  float64 `json:"ratio"`
+		Before node    `json:"before"`
 	} `json:"split"`
 }
 
@@ -84,6 +89,29 @@ func plan(w window) (closing []string, anchor string) {
 		return nil, l.Layout.BlockID
 	}
 	return nil, ""
+}
+
+// oversized returns the bar of a tab and a pane under it, if the bar has more
+// than its share. Rex gives panes equal sizes when one is added to the tab on
+// screen, which leaves the bar with half of it.
+func oversized(w window) (bar, under string) {
+	for _, l := range w.Layers {
+		s := l.Layout.Split
+		if l.Kind != "tiled" || s == nil || s.Ratio <= barRatio {
+			continue
+		}
+		for _, b := range l.Blocks {
+			if b.Label != barLabel {
+				under = b.ID
+			} else if b.ID == s.Before.BlockID {
+				bar = b.ID
+			}
+		}
+		if bar != "" && under != "" {
+			return bar, under
+		}
+	}
+	return "", ""
 }
 
 func rexPath() (string, error) {
@@ -150,10 +178,8 @@ func addBar(rex, self, session, anchor string) error {
 		"anchor_id": anchor,
 		"direction": "vertical",
 		"side":      "before",
-		// The Rex app does not draw a pane below its minimum height, five lines
-		// on my Mac, so asking for almost nothing gets the thinnest bar.
-		"ratio": 0.01,
-		"focus": false,
+		"ratio":     barRatio,
+		"focus":     false,
 		"layout": map[string]any{"block": map[string]any{
 			"flavor": shellFlavor,
 			"label":  barLabel,
@@ -162,6 +188,15 @@ func addBar(rex, self, session, anchor string) error {
 				"command": []string{self, "bar"},
 			},
 		}},
+	}, nil)
+}
+
+func shrink(rex, session, bar, under string) error {
+	return call(rex, session, "session.resize_pane", map[string]any{
+		"before_block_id": bar,
+		"after_block_id":  under,
+		"direction":       "vertical",
+		"ratio":           barRatio,
 	}, nil)
 }
 

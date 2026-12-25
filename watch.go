@@ -153,6 +153,12 @@ func reconcile(ctx context.Context, rex, self, only string) error {
 				log.Print(err)
 			}
 		}
+		// A new bar is seen here on the next pass, as adding it is an event.
+		if bar, under := oversized(w); bar != "" {
+			if err := shrink(rex, session, bar, under); err != nil {
+				log.Print(err)
+			}
+		}
 	})
 }
 

@@ -56,7 +56,7 @@ If rex-hud was killed and left bars behind, `rex-hud clear` removes them. Nothin
 
 - The bar takes five lines, as the Rex app on my Mac did not draw a pane smaller than this.
 - The bar is a pane like any other: moving the focus up can land on it. It ignores what is typed there.
-- Closing the bar by hand brings it back.
+- Closing the bar by hand brings it back, and making it taller does not last.
 - Zooming a pane hides the bar.
 - Only the sessions of the local Rex server get a bar, not the ones on remote hosts.
 - Free disk space is what `df` reports, in powers of 1024. Finder shows more, as it counts in powers of 1000 and includes the space macOS could reclaim.

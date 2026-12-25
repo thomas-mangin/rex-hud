@@ -136,3 +136,20 @@ func TestPlistIsValid(t *testing.T) {
 		t.Errorf("%v: %s", err, out)
 	}
 }
+
+func TestOversized(t *testing.T) {
+	for name, tt := range map[string]struct{ layout, bar, under string }{
+		"balanced by Rex": {`{"split":{"ratio":0.5,"before":{"block_id":"h"}}}`, "h", "a"},
+		"thin":            {`{"split":{"ratio":0.01,"before":{"block_id":"h"}}}`, "", ""},
+		"not on top":      {`{"split":{"ratio":0.5,"before":{"block_id":"a"}}}`, "", ""},
+	} {
+		var w window
+		if err := json.Unmarshal([]byte(`{"layers":[{"kind":"tiled","layout":`+tt.layout+
+			`,"blocks":[{"block_id":"h","label":"rex-hud"},{"block_id":"a"}]}]}`), &w); err != nil {
+			t.Fatal(name, err)
+		}
+		if bar, under := oversized(w); bar != tt.bar || under != tt.under {
+			t.Errorf("%s: got %q %q", name, bar, under)
+		}
+	}
+}
