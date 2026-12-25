@@ -2,9 +2,11 @@ package main
 
 import (
 	"encoding/json"
-	"os/exec"
+	"encoding/xml"
+	"io"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -142,10 +144,24 @@ func TestSamplerReadsThisMachine(t *testing.T) {
 }
 
 func TestPlistIsValid(t *testing.T) {
-	cmd := exec.Command("plutil", "-lint", "-")
-	cmd.Stdin = strings.NewReader(plist("/a & b/rex-hud", rexInApp, "unix:///tmp/<x>.sock", "/tmp/log"))
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Errorf("%v: %s", err, out)
+	d := xml.NewDecoder(strings.NewReader(plist("/a & b/rex-hud", "unix:///tmp/<x>.sock", "/tmp/log")))
+	var text []string
+	for {
+		tok, err := d.Token()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c, ok := tok.(xml.CharData); ok {
+			text = append(text, string(c))
+		}
+	}
+	for _, want := range []string{"/a & b/rex-hud", "unix:///tmp/<x>.sock"} {
+		if !slices.Contains(text, want) {
+			t.Errorf("%q is missing", want)
+		}
 	}
 }
 

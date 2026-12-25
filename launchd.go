@@ -14,11 +14,7 @@ import (
 
 const agent = "com.github.thomas-mangin.rex-hud"
 
-func plist(self, rex, server, log string) string {
-	env := "<key>REX_BIN</key><string>" + escape(rex) + "</string>"
-	if server != "" {
-		env += "\n    <key>REX_SERVER</key><string>" + escape(server) + "</string>"
-	}
+func plist(self, server, log string) string {
 	return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -27,9 +23,7 @@ func plist(self, rex, server, log string) string {
   <key>ProgramArguments</key>
   <array><string>` + escape(self) + `</string><string>watch</string></array>
   <key>EnvironmentVariables</key>
-  <dict>
-    ` + env + `
-  </dict>
+  <dict><key>REX_SERVER</key><string>` + escape(server) + `</string></dict>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
   <key>StandardErrorPath</key><string>` + escape(log) + `</string>
@@ -52,10 +46,13 @@ func plistPath() (string, error) {
 }
 
 func install() error {
-	rex, err := rexPath()
+	// Checks that Rex can be reached before anything is changed.
+	server := os.Getenv("REX_SERVER")
+	c, err := dial(server)
 	if err != nil {
 		return err
 	}
+	c.close()
 	self, err := os.Executable()
 	if err != nil {
 		return err
@@ -69,7 +66,7 @@ func install() error {
 	}
 	logs := filepath.Join(filepath.Dir(filepath.Dir(path)), "Logs", "rex-hud.log")
 	// launchd starts it without our environment, so what it needs is written down.
-	if err := os.WriteFile(path, []byte(plist(self, rex, os.Getenv("REX_SERVER"), logs)), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte(plist(self, server, logs)), 0o644); err != nil {
 		return err
 	}
 	exec.Command("launchctl", "bootout", domain()+"/"+agent).Run() // not loaded is fine

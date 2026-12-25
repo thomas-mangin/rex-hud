@@ -41,7 +41,7 @@ Without a name, `rex-hud watch` works on all the sessions. To have it running at
 rex-hud install
 ```
 
-Run this from a Rex terminal: launchd does not know your environment, so the location of Rex and `REX_SERVER` are saved in `~/Library/LaunchAgents/com.github.thomas-mangin.rex-hud.plist`. Run it again after an update of rex-hud, or if either changes. The log is `~/Library/Logs/rex-hud.log`.
+Run this from a Rex terminal: launchd does not know your environment, so `REX_SERVER`, which Rex sets in its terminals, is saved in `~/Library/LaunchAgents/com.github.thomas-mangin.rex-hud.plist`. Run it again after an update of rex-hud, or if it changes. The log is `~/Library/Logs/rex-hud.log`.
 
 To stop it and remove all the bars:
 
@@ -61,7 +61,7 @@ If rex-hud was killed and left bars behind, `rex-hud clear` removes them. Nothin
 - Zooming a pane hides the bar.
 - Only the sessions of the local Rex server get a bar, not the ones on remote hosts.
 - Free disk space is what `df` reports, in powers of 1024. Finder shows more, as it counts in powers of 1000 and includes the space macOS could reclaim.
-- If `rex` is not found, set `REX_BIN` to its path.
+- rex-hud talks to the Rex server directly. The methods it uses are documented, but the format of the messages is not, so an update of Rex could break it.
 
 ## Licence
 

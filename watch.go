@@ -1,14 +1,11 @@
 package main
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"log"
 	"os"
-	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"syscall"
@@ -24,10 +21,6 @@ const (
 // watch keeps a bar in every tab, and removes them all when it is stopped. If
 // only is set, it is the label or ID of the one session to work on.
 func watch(only string) error {
-	rex, err := rexPath()
-	if err != nil {
-		return err
-	}
 	self, err := os.Executable()
 	if err != nil {
 		return err
@@ -41,9 +34,9 @@ func watch(only string) error {
 	defer cancel()
 
 	for {
-		err := follow(ctx, rex, self, only)
+		err := follow(ctx, self, only)
 		if ctx.Err() != nil {
-			return removeBars(rex, only)
+			return err
 		}
 		log.Printf("%v, trying again in %s", err, retry)
 		select {
@@ -54,73 +47,45 @@ func watch(only string) error {
 	}
 }
 
-// follow works until the server goes away or ctx is done.
-func follow(ctx context.Context, rex, self, only string) error {
-	// Bars from an earlier run may be dead, or running an older version.
-	if err := removeBars(rex, only); err != nil {
-		return err
-	}
-	cmd := exec.CommandContext(ctx, rex, "events", "--json", "--autostart=false")
-	out, err := cmd.StdoutPipe()
+// follow works until the server goes away, or until ctx is done, when it
+// removes the bars.
+func follow(ctx context.Context, self, only string) error {
+	c, err := dial(os.Getenv("REX_SERVER"))
 	if err != nil {
 		return err
 	}
-	if err := cmd.Start(); err != nil {
+	defer c.close()
+	if err := c.call("session.attach_all", map[string]string{"event_scope": "session"}, nil); err != nil {
 		return err
 	}
-	changed := make(chan struct{}, 1)
-	ended := make(chan struct{})
-	go func() {
-		defer close(ended)
-		readEvents(out, changed)
-	}()
-	defer func() {
-		cmd.Process.Kill()
-		<-ended
-		cmd.Wait()
-	}()
-
+	// Bars from an earlier run may be dead, or running an older version.
+	if err := c.removeBars(only); err != nil {
+		return err
+	}
 	tick := time.NewTicker(recheck)
 	defer tick.Stop()
 	for {
-		if err := reconcile(ctx, rex, self, only); err != nil {
+		if err := c.reconcile(self, only); err != nil {
 			return err
 		}
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
-		case <-ended:
-			return errors.New("lost the connection to the Rex server")
+			return c.removeBars(only)
+		case <-c.done:
+			return c.err
 		case <-tick.C:
-		case <-changed:
+		case <-c.changed:
 			time.Sleep(settle)
 			select {
-			case <-changed:
+			case <-c.changed:
 			default:
 			}
 		}
 	}
 }
 
-func readEvents(r io.Reader, changed chan<- struct{}) {
-	lines := bufio.NewReader(r)
-	for {
-		line, err := lines.ReadBytes('\n')
-		if err != nil {
-			return
-		}
-		if !layoutEvent(line) {
-			continue
-		}
-		select {
-		case changed <- struct{}{}:
-		default: // one is already waiting
-		}
-	}
-}
-
-// layoutEvent tells if tabs or panes may have changed. The other events must be
-// ignored: each of our own calls to rex causes some.
+// layoutEvent tells if tabs or panes may have changed. The other events are
+// ignored, as each client which connects causes some.
 func layoutEvent(line []byte) bool {
 	var ev struct {
 		Type    string `json:"type"`
@@ -136,40 +101,37 @@ func layoutEvent(line []byte) bool {
 	return ev.Type == "session_created" || ev.Payload.Event.Type == "session_view_changed"
 }
 
-func reconcile(ctx context.Context, rex, self, only string) error {
-	return eachWindow(rex, only, func(session string, w window) {
-		if ctx.Err() != nil {
-			return
-		}
+func (c *client) reconcile(self, only string) error {
+	return c.eachWindow(only, func(session string, w window) {
 		closing, anchor := plan(w)
 		// A failure here is most likely a tab closed in the meantime.
 		for _, id := range closing {
-			if err := closeBlock(rex, session, id); err != nil {
+			if err := c.closeBlock(session, id); err != nil {
 				log.Print(err)
 			}
 		}
 		if anchor != "" {
-			if err := addBar(rex, self, session, anchor); err != nil {
+			if err := c.addBar(self, session, anchor); err != nil {
 				log.Print(err)
 			}
 		}
 		// A new bar is seen here on the next pass, as adding it is an event.
 		if bar, under := oversized(w); bar != "" {
-			if err := shrink(rex, session, bar, under); err != nil {
+			if err := c.shrink(session, bar, under); err != nil {
 				log.Print(err)
 			}
 		}
 	})
 }
 
-func removeBars(rex, only string) error {
-	return eachWindow(rex, only, func(session string, w window) {
+func (c *client) removeBars(only string) error {
+	return c.eachWindow(only, func(session string, w window) {
 		for _, l := range w.Layers {
 			for _, b := range l.Blocks {
 				if b.Label != barLabel {
 					continue
 				}
-				if err := closeBlock(rex, session, b.ID); err != nil {
+				if err := c.closeBlock(session, b.ID); err != nil {
 					log.Print(err)
 				}
 			}
@@ -177,14 +139,14 @@ func removeBars(rex, only string) error {
 	})
 }
 
-func eachWindow(rex, only string, fn func(session string, w window)) error {
-	ids, err := sessions(rex, only)
+func (c *client) eachWindow(only string, fn func(session string, w window)) error {
+	ids, err := c.sessions(only)
 	if err != nil {
 		return err
 	}
 	for _, id := range ids {
 		var v view
-		if err := call(rex, id, "session.view", struct{}{}, &v); err != nil {
+		if err := c.call("session.view", map[string]string{"session_id": id}, &v); err != nil {
 			log.Print(err) // the session may have just been closed
 			continue
 		}
@@ -196,11 +158,12 @@ func eachWindow(rex, only string, fn func(session string, w window)) error {
 }
 
 func clearBars() error {
-	rex, err := rexPath()
+	c, err := dial(os.Getenv("REX_SERVER"))
 	if err != nil {
 		return err
 	}
-	return removeBars(rex, "")
+	defer c.close()
+	return c.removeBars("")
 }
 
 // lock prevents two managers from working against each other.
