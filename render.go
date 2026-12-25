@@ -8,8 +8,10 @@ import (
 
 const (
 	gaugeWidth = 20
-	leftWidth  = 60 // the figures, before the graph
-	minGraph   = 20 // below this the graph is not worth drawing
+	leftWidth  = 57 // the two columns of figures
+	rightWidth = 40
+	minGraph   = 20 // columns below which the graph is not worth drawing
+	maxGraph   = 10 // lines
 
 	dim    = "\x1b[2m"
 	bold   = "\x1b[1m"
@@ -36,32 +38,42 @@ func render(st stats, history []float64, cols, rows int) []string {
 			seg{bold, "  MEM"}, seg{colour(memPct), fmt.Sprintf("%4.0f%%", memPct)},
 		)}
 	}
-	lines := [][]seg{
-		gauge("CPU", st.cpu, seg{dim, fmt.Sprintf("load %.2f %.2f %.2f", st.load1, st.load5, st.load15)}),
-		gauge("DISK", st.diskPct, seg{bold, size(st.diskFree) + " free"}, seg{dim, " of " + size(st.diskTotal)}),
-		gauge("MEM", memPct, seg{"", size(st.memUsed) + " used"}, seg{dim, " of " + size(st.memTotal)}),
-		{{bold, " NET   "}, {"", fmt.Sprintf("↓ %-12s ↑ %-12s", size(uint64(st.netIn))+"/s", size(uint64(st.netOut))+"/s")},
-			{dim, "up " + duration(st.uptime)}},
-		append([]seg{{bold, " CORES "}}, cores(st.cores)...),
-	}
-	if rows < len(lines) {
-		lines = lines[:rows]
-	}
-	left := cols
-	var plot []string
-	if cols >= leftWidth+minGraph {
-		left = leftWidth
-		plot = graph(history, cols-leftWidth-1, len(lines))
-	}
-	out := make([]string, len(lines))
-	for i, l := range lines {
-		out[i] = fit(left, l...)
-		if plot != nil {
-			level := 100 * float64(len(lines)-i) / float64(len(lines))
-			out[i] += colour(level) + plot[i] + reset
+	load := fmt.Sprintf("load %.2f %.2f %.2f", st.load1, st.load5, st.load15)
+	up := "up " + duration(st.uptime)
+	cpu := gauge("CPU", st.cpu)
+	disk := gauge("DISK", st.diskPct, seg{bold, size(st.diskFree) + " free"}, seg{dim, " of " + size(st.diskTotal)})
+	mem := gauge("MEM", memPct, seg{"", size(st.memUsed) + " used"}, seg{dim, " of " + size(st.memTotal)})
+	net := []seg{{bold, " NET   "}, {"", fmt.Sprintf("↓ %-12s ↑ %-12s", size(uint64(st.netIn))+"/s", size(uint64(st.netOut))+"/s")}}
+	cores := append([]seg{{bold, " CORES "}}, cores(st.cores)...)
+
+	var lines []string
+	width := min(cols, leftWidth+rightWidth)
+	if cols >= leftWidth+rightWidth {
+		for _, l := range [][2][]seg{
+			{append(cpu, seg{dim, load}), net},
+			{disk, cores},
+			{mem, {{dim, " " + up}}},
+		} {
+			lines = append(lines, fit(leftWidth, l[0]...)+fit(rightWidth, l[1]...))
+		}
+	} else {
+		for _, l := range [][]seg{append(cpu, seg{dim, load}), disk, mem, append(net, seg{dim, up}), cores} {
+			lines = append(lines, fit(width, l...))
 		}
 	}
-	return out
+	if cols < width+minGraph {
+		return lines[:min(rows, len(lines))]
+	}
+	// The graph uses the full height, which can be more than the figures need.
+	rows = min(rows, maxGraph)
+	for len(lines) < rows {
+		lines = append(lines, strings.Repeat(" ", width))
+	}
+	lines = lines[:rows]
+	for i, g := range graph(history, cols-width-1, rows) {
+		lines[i] += colour(100*float64(rows-i)/float64(rows)) + g + reset
+	}
+	return lines
 }
 
 // seg is text in one style. The two are kept apart to be able to count columns.

@@ -19,7 +19,7 @@ func TestRenderFitsTheTerminal(t *testing.T) {
 	st := stats{cpu: 42, cores: make([]float64, 16), diskFree: 70 << 30, diskTotal: 927 << 30, diskPct: 92.4,
 		memUsed: 34 << 30, memTotal: 64 << 30, netIn: 1.5e6, uptime: 80 * time.Hour}
 	history := []float64{0, 50, 100, 120}
-	for _, cols := range []int{1, 7, 40, 79, 80, 81, 207} {
+	for _, cols := range []int{1, 7, 40, 80, 96, 97, 117, 207} {
 		for _, rows := range []int{0, 1, 2, 5, 9} {
 			lines := render(st, history, cols, rows)
 			if len(lines) > rows {
@@ -30,6 +30,15 @@ func TestRenderFitsTheTerminal(t *testing.T) {
 					t.Errorf("%dx%d: line of %d columns: %q", cols, rows, n, l)
 				}
 			}
+		}
+	}
+}
+
+func TestFiguresAreInTwoColumns(t *testing.T) {
+	lines := render(stats{cores: make([]float64, 16)}, nil, 207, 5)
+	for i, want := range []string{"CPU.*NET", "DISK.*CORES", "MEM.*up"} {
+		if l := ansi.ReplaceAllString(lines[i], ""); !regexp.MustCompile(want).MatchString(l) {
+			t.Errorf("line %d: %q does not have %s", i, l, want)
 		}
 	}
 }
