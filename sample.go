@@ -22,6 +22,7 @@ type stats struct {
 	diskPct              float64
 	netIn, netOut        float64 // bytes per second
 	diskIn, diskOut      float64 // bytes per second, read and written
+	top                  []program
 }
 
 // sampler keeps the counters of the previous reading, as CPU and network usage
@@ -92,6 +93,12 @@ func (s *sampler) read() (stats, error) {
 		}
 		s.in, s.out, s.at = in, out, now
 	}
+
+	path, err := snapshotPath()
+	if err == nil {
+		st.top, err = topPrograms(path)
+	}
+	errs = append(errs, err)
 	return st, errors.Join(errs...)
 }
 

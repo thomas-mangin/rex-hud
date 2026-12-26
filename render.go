@@ -9,8 +9,9 @@ const (
 	gaugeWidth = 20
 	leftWidth  = 57 // the two columns of figures
 	rightWidth = 40
+	topWidth   = 44 // a program, two of them on a line after the label
 	minGraph   = 20 // columns below which the graph is not worth drawing
-	maxGraph   = 10 // lines
+	maxGraph   = 5  // lines, as many as the figures
 
 	dim    = "\x1b[2m"
 	bold   = "\x1b[1m"
@@ -54,6 +55,18 @@ func render(st stats, history []float64, cols, rows int) []string {
 	net := append([]seg{{bold, " NET   "}}, transfer("↓", "↑", st.netIn, st.netOut, netBusy, netFull)...)
 	io := append([]seg{{bold, " I/O   "}}, transfer("R", "W", st.diskIn, st.diskOut, diskBusy, diskFull)...)
 	cores := append([]seg{{bold, " CORES "}}, cores(st.cores)...)
+	top := func(i int) []seg {
+		if i >= len(st.top) {
+			return nil
+		}
+		return topLine(st.top[i], len(st.cores), topWidth)
+	}
+	topLabel := func(i int) seg {
+		if i == 0 && len(st.top) > 0 {
+			return seg{bold, " TOP    "}
+		}
+		return seg{"", "        "}
+	}
 
 	var lines []string
 	width := min(cols, leftWidth+rightWidth)
@@ -65,15 +78,26 @@ func render(st stats, history []float64, cols, rows int) []string {
 		} {
 			lines = append(lines, fit(leftWidth, l[0]...)+fit(rightWidth, l[1]...))
 		}
+		// Two columns of their own, to give all the names the same room.
+		for i := 0; i < topCount; i += 2 {
+			var sep seg
+			if i+1 < len(st.top) {
+				sep = seg{dim, "│"}
+			}
+			lines = append(lines, fit(width-2*topWidth-1, topLabel(i))+fit(topWidth, top(i)...)+fit(1, sep)+fit(topWidth, top(i+1)...))
+		}
 	} else {
 		for _, l := range [][]seg{append(cpu, load...), disk, mem, io, net, cores} {
 			lines = append(lines, fit(width, l...))
+		}
+		for i := range st.top {
+			lines = append(lines, fit(width, append([]seg{topLabel(i)}, top(i)...)...))
 		}
 	}
 	if cols < width+minGraph {
 		return lines[:min(rows, len(lines))]
 	}
-	// The graph uses the full height, which can be more than the figures need.
+	// The graph is as high as the figures, even in a taller terminal.
 	rows = min(rows, maxGraph)
 	for len(lines) < rows {
 		lines = append(lines, strings.Repeat(" ", width))
@@ -114,6 +138,23 @@ func gauge(name string, pct float64, style string, detail ...seg) []seg {
 		{style, strings.Repeat("█", full)},
 		{dim, strings.Repeat("░", gaugeWidth-full) + "  "},
 	}, detail...)
+}
+
+// topLine shows how many processes, their name, then their CPU usage twice: as
+// a share of all the cores, and with 100% as one core.
+func topLine(p program, cores, width int) []seg {
+	share := p.CPU / float64(max(cores, 1))
+	name := []rune(p.Name)
+	room := width - 18 // the figures, and a space before the next column
+	if len(name) > room {
+		name = append(name[:room-1], '…')
+	}
+	return []seg{
+		{dim, fmt.Sprintf("%3d ", p.Procs)},
+		{"", fmt.Sprintf("%-*s ", room, string(name))},
+		{colour(share), fmt.Sprintf("%4.0f%%", share)},
+		{dim, fmt.Sprintf(" %5.0f%%", p.CPU)},
+	}
 }
 
 func cores(usage []float64) []seg {
