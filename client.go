@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -25,6 +26,7 @@ const (
 // client is a connection to the control API of the Rex server: JSON messages
 // over a WebSocket, on a Unix socket. "rex api list" documents the methods.
 type client struct {
+	path    string
 	conn    *websocket.Conn
 	changed chan struct{} // the layout of a session may have changed
 	done    chan struct{} // closed when the connection is lost, err is then set
@@ -47,14 +49,33 @@ type message struct {
 	} `json:"error"`
 }
 
-func dial(server string) (*client, error) {
+func socketPath(server string) (string, error) {
 	if server == "" {
-		return nil, errors.New("REX_SERVER is not set: run this from a Rex terminal")
+		return "", errors.New("REX_SERVER is not set: run this from a Rex terminal")
 	}
-	path := strings.TrimPrefix(server, "unix://")
+	path := server
+	if raw, ok := strings.CutPrefix(server, "unix://"); ok {
+		var err error
+		path, err = url.PathUnescape(raw)
+		if err != nil {
+			return "", fmt.Errorf("invalid Rex socket URL: %w", err)
+		}
+	}
 	if !strings.HasPrefix(path, "/") {
-		return nil, fmt.Errorf("REX_SERVER is %s, and only a Unix socket is supported", server)
+		return "", fmt.Errorf("REX_SERVER is %s, and only a Unix socket is supported", server)
 	}
+	return path, nil
+}
+
+func dial(server string) (*client, error) {
+	path, err := socketPath(server)
+	if err != nil {
+		return nil, err
+	}
+	return dialSocket(path)
+}
+
+func dialSocket(path string) (*client, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	conn, _, err := websocket.Dial(ctx, "ws://rex/api/control", &websocket.DialOptions{
@@ -85,7 +106,7 @@ func dial(server string) (*client, error) {
 		conn.CloseNow()
 		return nil, fmt.Errorf("connecting to Rex: %w", err)
 	}
-	c := &client{conn: conn, changed: make(chan struct{}, 1), done: make(chan struct{}), waiting: map[string]chan message{}}
+	c := &client{path: path, conn: conn, changed: make(chan struct{}, 1), done: make(chan struct{}), waiting: map[string]chan message{}}
 	go c.read()
 	return c, nil
 }

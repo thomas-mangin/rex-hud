@@ -15,6 +15,10 @@ import (
 const agent = "com.github.thomas-mangin.rex-hud"
 
 func plist(self, server, log string) string {
+	var runtimeDir string
+	if run := os.Getenv("XDG_RUNTIME_DIR"); filepath.IsAbs(run) {
+		runtimeDir = "<key>XDG_RUNTIME_DIR</key><string>" + escape(run) + "</string>"
+	}
 	return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -23,7 +27,7 @@ func plist(self, server, log string) string {
   <key>ProgramArguments</key>
   <array><string>` + escape(self) + `</string><string>watch</string></array>
   <key>EnvironmentVariables</key>
-  <dict><key>REX_SERVER</key><string>` + escape(server) + `</string></dict>
+  <dict><key>REX_SERVER</key><string>` + escape(server) + `</string>` + runtimeDir + `</dict>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
   <key>StandardErrorPath</key><string>` + escape(log) + `</string>

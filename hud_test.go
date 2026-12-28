@@ -113,7 +113,8 @@ func TestPlan(t *testing.T) {
 
 func TestLayoutEvent(t *testing.T) {
 	for line, want := range map[string]bool{
-		`{"type":"session_created"}`: true,
+		`{"type":"session_created"}`:   true,
+		`{"type":"session_destroyed"}`: true,
 		`{"type":"session_event","payload":{"event":{"type":"session_view_changed"}}}`: true,
 		`{"type":"session_event","payload":{"event":{"type":"client_connected"}}}`:     false,
 		`not json`: false,
@@ -144,6 +145,7 @@ func TestSamplerReadsThisMachine(t *testing.T) {
 }
 
 func TestPlistIsValid(t *testing.T) {
+	t.Setenv("XDG_RUNTIME_DIR", "/a & b/run")
 	d := xml.NewDecoder(strings.NewReader(plist("/a & b/rex-hud", "unix:///tmp/<x>.sock", "/tmp/log")))
 	var text []string
 	for {
@@ -158,14 +160,14 @@ func TestPlistIsValid(t *testing.T) {
 			text = append(text, string(c))
 		}
 	}
-	for _, want := range []string{"/a & b/rex-hud", "unix:///tmp/<x>.sock"} {
+	for _, want := range []string{"/a & b/rex-hud", "unix:///tmp/<x>.sock", "XDG_RUNTIME_DIR", "/a & b/run"} {
 		if !slices.Contains(text, want) {
 			t.Errorf("%q is missing", want)
 		}
 	}
 }
 
-func TestOversized(t *testing.T) {
+func TestResizeNeeded(t *testing.T) {
 	for name, tt := range map[string]struct{ layout, bar, under string }{
 		"balanced by Rex": {`{"split":{"ratio":0.5,"before":{"block_id":"h"}}}`, "h", "a"},
 		"thin":            {`{"split":{"ratio":0.01,"before":{"block_id":"h"}}}`, "", ""},
@@ -176,7 +178,7 @@ func TestOversized(t *testing.T) {
 			`,"blocks":[{"block_id":"h","label":"rex-hud"},{"block_id":"a"}]}]}`), &w); err != nil {
 			t.Fatal(name, err)
 		}
-		if bar, under := oversized(w); bar != tt.bar || under != tt.under {
+		if bar, under := resizeNeeded(w, macRatio); bar != tt.bar || under != tt.under {
 			t.Errorf("%s: got %q %q", name, bar, under)
 		}
 	}
@@ -206,6 +208,43 @@ func TestColours(t *testing.T) {
 	} {
 		if tt.got != tt.want {
 			t.Errorf("%s: got %q, want %q", name, tt.got, tt.want)
+		}
+	}
+}
+
+func TestBarFollowsPaneOwner(t *testing.T) {
+	var clients sessionClients
+	if err := json.Unmarshal([]byte(`{
+		"clients":[{"client_id":"mac","info":{"platform":"macos"}},
+		           {"client_id":"pad","info":{"platform":"ios"}}]}`), &clients); err != nil {
+		t.Fatal(err)
+	}
+	var v view
+	if err := json.Unmarshal([]byte(`{
+		"windows":[{"focused_block_id":"shell","layers":[{"kind":"tiled",
+			"layout":{"split":{"ratio":0.01,"before":{"block_id":"hud"}}},
+			"blocks":[{"block_id":"hud","label":"rex-hud","owner":"mac"},
+			          {"block_id":"shell","owner":"pad"}]}]}]}`), &v); err != nil {
+		t.Fatal(err)
+	}
+	w := v.Windows[0]
+	for _, tc := range []struct {
+		owner         string
+		current, want float64
+		resize        bool
+	}{
+		{"pad", 0.01, 0.16, true},
+		{"pad", 0.16, 0.16, false},
+		{"pad", 0.5, 0.16, true},
+		{"mac", 0.16, 0.01, true},
+		{"mac", 0.01, 0.01, false},
+	} {
+		w.Layers[0].Blocks[1].Owner = tc.owner
+		w.Layers[0].Layout.Split.Ratio = tc.current
+		ratio := clients.barRatio(w)
+		bar, under := resizeNeeded(w, ratio)
+		if ratio != tc.want || (bar == "hud" && under == "shell") != tc.resize {
+			t.Errorf("%+v: ratio %v, resize %q over %q", tc, ratio, bar, under)
 		}
 	}
 }

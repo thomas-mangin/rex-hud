@@ -43,7 +43,11 @@ Without a name, `rex-hud watch` works on all the sessions. To have it running at
 rex-hud install
 ```
 
-Run this from a Rex terminal: launchd does not know your environment, so `REX_SERVER`, which Rex sets in its terminals, is saved in `~/Library/LaunchAgents/com.github.thomas-mangin.rex-hud.plist`. Run it again after an update of rex-hud, or if it changes. The log is `~/Library/Logs/rex-hud.log`.
+Run this from a Rex terminal. The login agent saves `REX_SERVER` and, if set, `XDG_RUNTIME_DIR` in `~/Library/LaunchAgents/com.github.thomas-mangin.rex-hud.plist`.
+
+Rex can start before your shell sets `XDG_RUNTIME_DIR`. The watcher tries the saved socket first. If it is missing or refuses the connection, the watcher tries the other standard location (`~/Library/Application Support/rex/server.sock` or `$XDG_RUNTIME_DIR/rex/server.sock`). When watching all sessions, the watcher stays with that server while it has sessions. If it becomes empty, the watcher checks the other standard socket every five seconds and switches when it finds sessions there. A custom socket stays fixed. If Rex has yet to start, the watcher retries every five seconds.
+
+Run `rex-hud install` again after updating rex-hud or changing your runtime directory. The log is `~/Library/Logs/rex-hud.log`.
 
 To stop it and remove all the bars:
 
@@ -57,9 +61,9 @@ If rex-hud was killed and left bars behind, `rex-hud clear` removes them. Nothin
 
 ## Limits
 
-- The bar takes five lines, as the Rex app on my Mac did not draw a pane smaller than this.
+- On the Mac, Rex gives the bar at least five lines. When an iOS client owns the focused pane, rex-hud uses 16% of the tab height because the Mac setting leaves no room for text on iPad. This gives five lines on my iPad. The number of lines varies with the screen, keyboard and font size. Both devices see the same split when viewing the same tab.
 - The bar is a pane like any other: moving the focus up can land on it. It ignores what is typed there.
-- Closing the bar by hand brings it back, and making it taller does not last.
+- Closing the bar by hand brings it back, and resizing it does not last.
 - Zooming a pane hides the bar.
 - Only the sessions of the local Rex server get a bar, not the ones on remote hosts.
 - A process which starts and ends between two updates is not seen, so the programs can add up to less than the CPU figure. The macOS kernel is not listed either, as `ps` does not report it.

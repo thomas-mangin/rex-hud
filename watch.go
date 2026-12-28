@@ -34,7 +34,7 @@ func watch(only string) error {
 	defer cancel()
 
 	for {
-		err := follow(ctx, self, only)
+		err := follow(ctx, self, only, recheck, retry)
 		if ctx.Err() != nil {
 			return err
 		}
@@ -47,33 +47,105 @@ func watch(only string) error {
 	}
 }
 
-// follow works until the server goes away, or until ctx is done, when it
-// removes the bars.
-func follow(ctx context.Context, self, only string) error {
-	c, err := dial(os.Getenv("REX_SERVER"))
+// Rex started at login can use the macOS default before the shell sets
+// XDG_RUNTIME_DIR. A custom socket always stays pinned.
+func dialWatch() (*client, error) {
+	path, err := socketPath(os.Getenv("REX_SERVER"))
 	if err != nil {
-		return err
+		return nil, err
 	}
-	defer c.close()
+	c, err := dialSocket(path)
+	if !errors.Is(err, os.ErrNotExist) && !errors.Is(err, syscall.ECONNREFUSED) {
+		return c, err
+	}
+	other := otherSocket(path)
+	if other == "" {
+		return nil, err
+	}
+	c, otherErr := dialSocket(other)
+	if otherErr != nil {
+		return nil, errors.Join(err, otherErr)
+	}
+	return c, nil
+}
+
+func otherSocket(path string) string {
+	run := os.Getenv("XDG_RUNTIME_DIR")
+	config, err := os.UserConfigDir()
+	if !filepath.IsAbs(run) || err != nil {
+		return ""
+	}
+	app := filepath.Join(config, "rex", "server.sock")
+	xdg := filepath.Join(run, "rex", "server.sock")
+	if app == xdg {
+		return ""
+	}
+	switch path {
+	case app:
+		return xdg
+	case xdg:
+		return app
+	}
+	return ""
+}
+
+// Keep the current connection when both servers are idle.
+func activeServer(path string) *client {
+	c, err := dialSocket(path)
+	if err != nil {
+		return nil
+	}
+	ids, err := c.sessions("")
+	if err != nil || len(ids) == 0 {
+		c.close()
+		return nil
+	}
+	return c
+}
+
+func (c *client) attach(only string) error {
 	if err := c.call("session.attach_all", map[string]string{"event_scope": "session"}, nil); err != nil {
 		return err
 	}
 	// Bars from an earlier run may be dead, or running an older version.
-	if err := c.removeBars(only); err != nil {
+	return c.removeBars(only)
+}
+
+func follow(ctx context.Context, self, only string, check, idleCheck time.Duration) error {
+	c, err := dialWatch()
+	if err != nil {
 		return err
 	}
-	tick := time.NewTicker(recheck)
-	defer tick.Stop()
+	defer func() { c.close() }() // c can change when the last session closes
+	if err := c.attach(only); err != nil {
+		return err
+	}
 	for {
-		if err := c.reconcile(self, only); err != nil {
+		ids, err := c.sessions(only)
+		if err != nil {
 			return err
 		}
+		// A login server may stay up after the last tab moves to the
+		// other server. It gets no events when that server gains tabs.
+		delay := check
+		if other := otherSocket(c.path); len(ids) == 0 && other != "" {
+			delay = idleCheck
+			if next := activeServer(other); next != nil {
+				c.close()
+				c = next
+				if err := c.attach(only); err != nil {
+					return err
+				}
+				continue
+			}
+		}
+		c.reconcile(self, ids)
 		select {
 		case <-ctx.Done():
 			return c.removeBars(only)
 		case <-c.done:
 			return c.err
-		case <-tick.C:
+		case <-time.After(delay):
 		case <-c.changed:
 			time.Sleep(settle)
 			select {
@@ -98,63 +170,74 @@ func layoutEvent(line []byte) bool {
 	if json.Unmarshal(line, &ev) != nil {
 		return false
 	}
-	return ev.Type == "session_created" || ev.Payload.Event.Type == "session_view_changed"
+	return ev.Type == "session_created" || ev.Type == "session_destroyed" || ev.Payload.Event.Type == "session_view_changed"
 }
 
-func (c *client) reconcile(self, only string) error {
-	return c.eachWindow(only, func(session string, w window) {
-		closing, anchor := plan(w)
-		// A failure here is most likely a tab closed in the meantime.
-		for _, id := range closing {
-			if err := c.closeBlock(session, id); err != nil {
-				log.Print(err)
-			}
+func (c *client) reconcile(self string, ids []string) {
+	c.eachView(ids, func(session string, v view) {
+		var clients sessionClients
+		if err := c.call("session.list_clients", map[string]string{"session_id": session}, &clients); err != nil {
+			log.Print(err)
+			return
 		}
-		if anchor != "" {
-			if err := c.addBar(self, session, anchor); err != nil {
-				log.Print(err)
-			}
-		}
-		// A new bar is seen here on the next pass, as adding it is an event.
-		if bar, under := oversized(w); bar != "" {
-			if err := c.shrink(session, bar, under); err != nil {
-				log.Print(err)
-			}
+		for _, w := range v.Windows {
+			c.updateBar(self, session, w, clients.barRatio(w))
 		}
 	})
+}
+
+func (c *client) updateBar(self, session string, w window, ratio float64) {
+	closing, anchor := plan(w)
+	// A failure here is most likely a tab closed in the meantime.
+	for _, id := range closing {
+		if err := c.closeBlock(session, id); err != nil {
+			log.Print(err)
+		}
+	}
+	if anchor != "" {
+		if err := c.addBar(self, session, anchor, ratio); err != nil {
+			log.Print(err)
+		}
+	}
+	// A new bar is seen here on the next pass, as adding it is an event.
+	if bar, under := resizeNeeded(w, ratio); bar != "" {
+		if err := c.resizeBar(session, bar, under, ratio); err != nil {
+			log.Print(err)
+		}
+	}
 }
 
 func (c *client) removeBars(only string) error {
-	return c.eachWindow(only, func(session string, w window) {
-		for _, l := range w.Layers {
-			for _, b := range l.Blocks {
-				if b.Label != barLabel {
-					continue
-				}
-				if err := c.closeBlock(session, b.ID); err != nil {
-					log.Print(err)
-				}
-			}
-		}
-	})
-}
-
-func (c *client) eachWindow(only string, fn func(session string, w window)) error {
 	ids, err := c.sessions(only)
 	if err != nil {
 		return err
 	}
+	c.eachView(ids, func(session string, v view) {
+		for _, w := range v.Windows {
+			for _, l := range w.Layers {
+				for _, b := range l.Blocks {
+					if b.Label != barLabel {
+						continue
+					}
+					if err := c.closeBlock(session, b.ID); err != nil {
+						log.Print(err)
+					}
+				}
+			}
+		}
+	})
+	return nil
+}
+
+func (c *client) eachView(ids []string, fn func(session string, v view)) {
 	for _, id := range ids {
 		var v view
 		if err := c.call("session.view", map[string]string{"session_id": id}, &v); err != nil {
 			log.Print(err) // the session may have just been closed
 			continue
 		}
-		for _, w := range v.Windows {
-			fn(id, w)
-		}
+		fn(id, v)
 	}
-	return nil
 }
 
 func clearBars() error {
